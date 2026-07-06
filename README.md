@@ -1,8 +1,14 @@
 # Hiver Open Challenge — AI-generated support replies + eval
 
-An end-to-end pipeline: synthetic support-inbox dataset → Claude-generated
-reply drafts → an eval system that scores each reply on both hard
-correctness checks and softer quality judgment.
+This is my submission for the 100-minute Hiver challenge: a pipeline that
+takes inbound support emails, drafts a reply with Claude, and then actually
+scores how good that reply is — not just "does it read nicely," but whether
+it covers what the customer needed.
+
+[YOUR NOTE: a sentence or two on how you spent the 100 minutes — e.g. "I
+spent the first ~20 min deciding how to make the eval defensible rather than
+just wiring up an API call, since that felt like the actual point of the
+exercise."]
 
 ## What's here
 
@@ -34,39 +40,43 @@ python tests/test_rules_offline.py
 
 ## The dataset — how it's built
 
-`generate_dataset.py` synthesizes 7 categories real shared inboxes actually
-see (billing disputes, refund requests, technical issues, shipping delays,
-cancellations, general complaints, feature questions), each with randomized
-customer names/order IDs/amounts so runs aren't identical every time (seeded,
-so still reproducible).
+`generate_dataset.py` builds 7 categories that any shared inbox actually
+sees — billing disputes, refund requests, technical issues, shipping delays,
+cancellations, general complaints, feature questions. Names, order IDs, and
+amounts are randomized per run (seeded, so it's still reproducible if I need
+to debug something).
 
-The key design choice: **each email ships with a `required_facts` list** —
-a short spec of what a competent reply has to cover (e.g. for a duplicate
-charge: acknowledge it, mention a refund, reference the order, apologize).
-This is what turns evaluation from "does this sound like a good email" into
-"does this actually solve the customer's problem," and it only exists because
-I built the dataset myself rather than scraping/generating it blind.
+The decision I actually care about here: **every email carries a
+`required_facts` list** — a short spec of what a competent reply has to
+cover (for a duplicate charge: acknowledge it, mention a refund, reference
+the order, apologize). Without this, "evaluation" is just asking an LLM if
+the email sounds nice. With it, I can check whether the reply actually
+solved the customer's problem.
 
-I didn't use an LLM to generate the dataset itself, on purpose — I wanted a
-dataset with a ground truth I fully control and can verify, rather than one
-where "ground truth" is itself an LLM's opinion.
+I generated the dataset with plain templates/randomization rather than an
+LLM, deliberately — I wanted ground truth I fully control and can verify by
+reading it, not ground truth that's secretly just another model's opinion.
+[YOUR NOTE: if you'd do this differently — e.g. pull real anonymized
+examples, use a bigger/more varied category set — say so here.]
 
 ## The reply generator
 
-`generate_replies.py` sends each email to Claude with a system prompt tuned
-for support tone: warm, concise (120-180 words), address every concrete ask,
-explicitly told not to invent facts it doesn't have (order status details,
-exact policy numbers) rather than confabulate them, and to use a real
-greeting/sign-off instead of leaving placeholders like `[insert X]`.
+`generate_replies.py` sends each email to Claude with a system prompt I
+wrote for support tone specifically: warm, concise (120-180 words), address
+every concrete ask, and — the part I spent the most time on — explicitly
+told not to invent facts it doesn't have (order status, exact policy
+numbers) instead of confidently making something up. Real greeting and
+sign-off too, no leftover `[insert X]` placeholders.
 
-## The evaluation system — and why it's not "just ask an LLM to grade it"
+## The evaluation system — and why I didn't just ask an LLM to grade it
 
-A pure LLM-judge setup has a known failure mode for this exact task: a reply
-that's warm, fluent, and *sounds* thorough can still skip one of the
-customer's actual requests, or confidently invent a detail (a refund amount,
-a policy limit) that was never stated — and a judge reading only for
-"quality" can miss both, because both problems disguise themselves as good
-writing. So the eval here is two layers, weighted 40/60:
+Here's the failure mode I was actually worried about: a reply that's warm
+and fluent can still quietly skip one of the customer's real requests, or
+invent a specific detail (a refund amount, a policy limit) that was never in
+the original email. A judge reading purely for "does this sound good" can
+miss both, because both problems are disguised as good writing — that's
+kind of the whole risk of grading with the same kind of model that generated
+the thing. So I split the eval into two layers, weighted 40/60:
 
 **1. Rule-based checks (deterministic, on `required_facts`)** — for each
 required fact, a keyword/heuristic check on whether the reply actually
@@ -86,11 +96,15 @@ helpful versus just checking boxes. The judge is forced into strict JSON
 output so scores are always parseable, never free-text.
 
 **Final score = 40% rule coverage + 60% judge average, scaled to 0-100.**
-Rule-based gets real weight (not just a tiebreaker) because for a support
-inbox, missing a customer's actual request is a worse failure than slightly
-flat prose — but the judge still carries the majority, because "technically
-covers every fact but reads like a form letter" is also a bad reply, and only
-a judgment-based score can catch that.
+
+I gave rules real weight, not just a tiebreaker, because for a support
+inbox, missing what the customer actually asked for is a worse failure than
+slightly flat prose. But the judge still carries the majority of the score,
+because "technically covers every fact but reads like a form letter" is
+still a bad reply, and only a judgment-based score catches that.
+[YOUR NOTE: if you'd weight this differently, or tested other splits, say
+so — this is the single most arguable design choice in the whole thing and
+worth having an opinion on if it comes up.]
 
 Output includes per-response scores (`outputs/evaluation.jsonl`, with the
 full rule breakdown and judge scores + notes per response) and an overall
@@ -100,15 +114,22 @@ a glance).
 
 ## AI tools used
 
-Built with Claude (Anthropic) as the coding assistant for scaffolding and
-review, and Claude's API is the engine for both reply generation and the
-LLM-judge step in evaluation.
+I used Claude (Anthropic) to help scaffold the pipeline and think through
+the eval design under the time limit — the 40/60 rule/judge split, the
+`required_facts` dataset structure, and the JSON-forced judge prompt came
+out of that back-and-forth. Claude's API is also literally the engine doing
+the work at runtime: it drafts every reply and runs the LLM-judge scoring
+step. [YOUR NOTE: name anything specific you changed, added, or disagreed
+with along the way — a prompt you rewrote, a category you added, a check
+you thought was wrong and fixed.]
 
 ## If I had more time
 
 - Replace keyword-based fact-coverage checks with a lighter LLM call per
-  fact (more robust to paraphrasing, at the cost of API calls).
-- A/B different system prompts and compare aggregate scores to actually
-  validate the eval system is sensitive to real quality differences.
-- Persist run history so score trends over prompt iterations are visible,
+  fact — more robust to paraphrasing, at the cost of extra API calls.
+- A/B different system prompts and compare aggregate scores, to actually
+  validate the eval is sensitive to real quality differences and not just
+  giving everything a similar score.
+- Persist run history so score trends across prompt iterations are visible,
   not just a single snapshot.
+[YOUR NOTE: add your own — what would you actually build next?]
