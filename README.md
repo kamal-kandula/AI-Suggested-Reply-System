@@ -21,7 +21,7 @@ tests/test_degrade_offline.py     # confirms the "degraded reply" logic used in 
 
 ```bash
 pip install -r requirements.txt
-export OPENAI_API_KEY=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
+export OPENAI_API_KEY=sk-proj-...
 export OPENAI_MODEL=gpt-4.1-mini
 
 python data/generate_past_emails.py 5       # -> data/past_emails.jsonl (~35 historical pairs)
