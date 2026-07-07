@@ -1,7 +1,7 @@
 import json
 from evaluate import check_rules
 
-email = json.loads(open('data/emails.jsonl').readlines()[0])
+email = json.loads(open('data/incoming_emails.jsonl').readlines()[0])
 print('Testing on:', email['id'], email['category'])
 print('Required facts:', email['required_facts'])
 

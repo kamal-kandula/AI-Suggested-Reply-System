@@ -134,7 +134,7 @@ def build_dataset(n_per_category=3):
 if __name__ == "__main__":
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 3
     data = build_dataset(n)
-    out_path = Path(__file__).parent / "emails.jsonl"
+    out_path = Path(__file__).parent / "incoming_emails.jsonl"
     with open(out_path, "w") as f:
         for r in data:
             f.write(json.dumps(r) + "\n")
