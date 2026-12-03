@@ -21,7 +21,7 @@ def test_rule_checker_rewards_required_facts_and_structure():
     reply = """Hi Sam,
 
 I'm sorry about the delay. I understand this is frustrating.
-I'll check with the carrier and send you a tracking update within one business day.
+I'll check with the carrier and send you a tracking update within one business day. If the parcel is still delayed, I'll explain the available next steps and keep you informed.
 
 Best,
 Support Team"""
