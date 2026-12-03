@@ -21,8 +21,8 @@ tests/test_degrade_offline.py     # confirms the "degraded reply" logic used in 
 
 ```bash
 pip install -r requirements.txt
-export OPENAI_API_KEY=sk-proj-...
-export OPENAI_MODEL=gpt-4.1-mini
+export ANTHROPIC_API_KEY=your-anthropic-api-key
+export ANTHROPIC_MODEL=claude-sonnet-4-5
 
 python data/generate_past_emails.py 5       # -> data/past_emails.jsonl (~35 historical pairs)
 python data/generate_incoming_emails.py 3   # -> data/incoming_emails.jsonl (21 new emails to test on)
@@ -50,7 +50,7 @@ Both are templated/randomized rather than pulled from a public corpus or generat
 
 ## 2. The generator -- retrieval-augmented, not fine-tuned
 
-For each incoming email, `retrieval.py` runs TF-IDF cosine similarity over `past_emails.jsonl` (optionally pre-filtered to the same category) and pulls the top-3 most similar past tickets. `generate_replies.py` then puts those (email, reply_sent) pairs into the prompt as few-shot examples, followed by the new email, and asks GPT-4.1-mini to write a reply that fits the demonstrated tone/structure while addressing the specifics of the new case.
+For each incoming email, `retrieval.py` runs TF-IDF cosine similarity over `past_emails.jsonl` (optionally pre-filtered to the same category) and pulls the top-3 most similar past tickets. `generate_replies.py` then puts those (email, reply_sent) pairs into the prompt as few-shot examples, followed by the new email, and asks Claude Sonnet (Anthropic API) to write a reply that fits the demonstrated tone/structure while addressing the specifics of the new case.
 
 **Why retrieval + few-shot over fine-tuning or plain prompting:**
 
@@ -68,7 +68,7 @@ For each incoming email, `retrieval.py` runs TF-IDF cosine similarity over `past
 **Layer 1 -- rule-based checks (deterministic).** 
 For each `required_fact` attached to the incoming email, a keyword/heuristic check on whether the reply actually addresses it, plus structural checks: real greeting, real sign-off, no leftover placeholder text, sane length, no leaked internal notes. This is the floor it doesn't care how nice the prose is, only whether the substance is there, and it's fully free/reproducible/testable without any API call (see `tests/test_rules_offline.py`).
 
-**Layer 2 -- LLM-judge rubric (0-10 each via a second GPT-4.1-mini call).**
+**Layer 2 -- LLM-judge rubric (0-10 each via a second Claude Sonnet (Anthropic API) call).**
 Relevance, empathy/tone, correctness (penalizes fabricated specifics), actionability, conciseness. Forced into strict JSON output so it's always parseable. This catches what rules structurally can't: whether the tone actually lands, whether it feels genuinely helpful vs. box-checking.
 
 **Final score = 40% rule coverage + 60% judge average, scaled to 0-100.**
@@ -94,8 +94,8 @@ A score is only useful if it can tell good from bad otherwise it's a number that
 
 ## AI tools used
 
-I used GPT-4.1-mini to help scaffold this pipeline and think through the evaluation design the retrieval-grounded generation approach, the required-facts dataset structure, the rule+judge split, and the degrade/irrelevant validation test came out of that process.
-GPT-4.1-mini's API is also the engine at runtime: it drafts every reply and runs the LLM-judge scoring calls. Specifically, I changed the initial rule-based fact checker from a single per-email pass/fail into per-fact keyword matching once I noticed the coarser version was giving generic partial credit even when a reply clearly missed something; the two-tier eval split, the retrieval-over-fine-tuning framing, and the degrade/irrelevant validation test were all things I worked through and adjusted rather than accepted as a first draft.
+I used Claude Sonnet (Anthropic API) to help scaffold this pipeline and think through the evaluation design the retrieval-grounded generation approach, the required-facts dataset structure, the rule+judge split, and the degrade/irrelevant validation test came out of that process.
+Claude Sonnet (Anthropic API)'s API is also the engine at runtime: it drafts every reply and runs the LLM-judge scoring calls. Specifically, I changed the initial rule-based fact checker from a single per-email pass/fail into per-fact keyword matching once I noticed the coarser version was giving generic partial credit even when a reply clearly missed something; the two-tier eval split, the retrieval-over-fine-tuning framing, and the degrade/irrelevant validation test were all things I worked through and adjusted rather than accepted as a first draft.
 
 ## If I had more time
 
