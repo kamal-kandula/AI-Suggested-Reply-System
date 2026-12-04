@@ -97,7 +97,7 @@ A score is only useful if it can tell good from bad otherwise it's a number that
 I used Claude Sonnet (Anthropic API) to help scaffold this pipeline and think through the evaluation design the retrieval-grounded generation approach, the required-facts dataset structure, the rule+judge split, and the degrade/irrelevant validation test came out of that process.
 Claude Sonnet (Anthropic API)'s API is also the engine at runtime: it drafts every reply and runs the LLM-judge scoring calls. Specifically, I changed the initial rule-based fact checker from a single per-email pass/fail into per-fact keyword matching once I noticed the coarser version was giving generic partial credit even when a reply clearly missed something; the two-tier eval split, the retrieval-over-fine-tuning framing, and the degrade/irrelevant validation test were all things I worked through and adjusted rather than accepted as a first draft.
 
-## If I had more time
+## Future Scope
 
 - Swap TF-IDF retrieval for an embedding-based retriever and compare generation quality on ambiguous/paraphrased incoming emails.
 - Expand `validate_metric.py` with a real human-labeled sample (even 10-15 hand-scored replies) to check the LLM judge's scores correlate with actual human judgment, not just with my own synthetic degradations.
