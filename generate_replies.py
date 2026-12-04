@@ -70,7 +70,9 @@ def generate_reply(client, email, retriever, k=3):
 
 def main():
     in_path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("data/incoming_emails.jsonl")
-    past_path = Path("data/past_emails.jsonl")
+    past_path = Path(os.environ.get("SUPPORT_CORPUS_PATH", "data/bitext_support.jsonl"))
+    if not past_path.exists():
+        past_path = Path("data/past_emails.jsonl")
     out_path = Path("outputs/replies.jsonl")
     out_path.parent.mkdir(exist_ok=True)
 
@@ -78,7 +80,7 @@ def main():
         print("ERROR: set ANTHROPIC_API_KEY in your environment.", file=sys.stderr)
         sys.exit(1)
     if not past_path.exists():
-        print(f"ERROR: {past_path} not found. Run data/generate_past_emails.py first.", file=sys.stderr)
+        print("ERROR: support corpus not found. Run python data/download_bitext_dataset.py or python data/generate_past_emails.py.", file=sys.stderr)
         sys.exit(1)
 
     client = anthropic.Anthropic()
