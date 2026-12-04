@@ -94,14 +94,22 @@ def main():
     results = []
     for i, email in enumerate(emails, 1):
         print(f"[{i}/{len(emails)}] generating reply for {email['id']} ({email['category']})...")
+        generation_status = "succeeded"
+        generation_error_type = None
         try:
             reply, matches = generate_reply(client, email, retriever)
         except Exception as e:
-            print(f"  !! error: {e}", file=sys.stderr)
+            # Keep the batch moving, but never make a failed generation look
+            # like a successful empty reply in downstream evaluation.
+            print(f"  !! generation failed ({type(e).__name__}): {e}", file=sys.stderr)
             reply, matches = "", []
+            generation_status = "failed"
+            generation_error_type = type(e).__name__
         results.append({
             **email,
             "generated_reply": reply,
+            "generation_status": generation_status,
+            "generation_error_type": generation_error_type,
             "model": MODEL,
             "retrieved_examples": [{"id": m["id"], "similarity": m["similarity"]} for m in matches],
         })
