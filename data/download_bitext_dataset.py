@@ -23,6 +23,7 @@ URL = (
 )
 OUTPUT = DATA_DIR / "bitext_support.jsonl"
 SOURCE = DATA_DIR / FILENAME
+EXPECTED_SOURCE_SHA256 = "6f81102b0100b97b8468eb04368033a23206bf1fde9d53500d5806ec1001a434"
 
 
 def sha256(path: Path) -> str:
@@ -34,11 +35,22 @@ def sha256(path: Path) -> str:
 
 
 def download() -> None:
-    if not SOURCE.exists():
+    if not SOURCE.exists() or sha256(SOURCE) != EXPECTED_SOURCE_SHA256:
+        temporary = SOURCE.with_suffix(SOURCE.suffix + ".part")
         request = urllib.request.Request(URL, headers={"User-Agent": "support-rag-project/1.0"})
-        with urllib.request.urlopen(request, timeout=60) as response, SOURCE.open("wb") as target:
-            while chunk := response.read(1024 * 1024):
-                target.write(chunk)
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response, temporary.open("wb") as target:
+                while chunk := response.read(1024 * 1024):
+                    target.write(chunk)
+            actual_sha256 = sha256(temporary)
+            if actual_sha256 != EXPECTED_SOURCE_SHA256:
+                raise ValueError(
+                    "Downloaded Bitext source checksum does not match the pinned revision: "
+                    f"{actual_sha256}"
+                )
+            temporary.replace(SOURCE)
+        finally:
+            temporary.unlink(missing_ok=True)
 
     rows = 0
     with SOURCE.open("r", encoding="utf-8-sig", newline="") as source, OUTPUT.open(
