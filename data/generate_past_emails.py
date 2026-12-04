@@ -1,9 +1,9 @@
 """
-Builds the HISTORICAL dataset: past customer emails paired with the actual
-reply that was sent. This is the data the generator is grounded in -- via
-retrieval, not fine-tuning (see README for why).
+Builds a small SYNTHETIC controlled dataset of customer-support messages and
+example replies. These examples are not real emails or replies actually sent.
+They are useful for offline regression tests and controlled retrieval demos.
 
-Each record is one closed support ticket: {subject, body, category, reply,
+Each record is one synthetic support scenario: {body, category, reply_sent,
 agent_style}. `agent_style` varies deliberately (a "warm/detailed" agent vs
 a "brisk/formal" one) so the dataset reflects that real support teams don't
 all write in one voice -- and so retrieval can surface a stylistically
@@ -203,4 +203,4 @@ if __name__ == "__main__":
     with open(out_path, "w") as f:
         for r in data:
             f.write(json.dumps(r) + "\n")
-    print(f"Wrote {len(data)} historical email/reply pairs to {out_path}")
+    print(f"Wrote {len(data)} synthetic email/reply examples to {out_path}")
