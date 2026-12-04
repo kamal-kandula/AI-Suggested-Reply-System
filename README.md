@@ -1,106 +1,135 @@
 # AI Suggested Reply System
 
-Given an incoming support email, this generates a suggested reply grounded in a dataset of past emails and the replies that were actually sent, and then scores how good that generated reply is with an explicit check on whether the scoring metric itself can be trusted.
+A retrieval-grounded customer-support reply assistant with a reproducible evaluation harness. The project separates **retrieval examples**, **controlled evaluation cases**, and **model-based quality review** so that fluent wording is not mistaken for a correct resolution.
 
-Given evaluation is what's weighted heaviest here, I prioritized the metric and its validation first, then worked backward to what dataset structure and generation approach would actually let that metric be meaningful rather than building a generator first and bolting scoring on afterward.
+## What the system does
 
-## What's here
+1. Loads customer-support instruction/response examples into a searchable corpus.
+2. Retrieves the most relevant examples for an incoming message using TF-IDF cosine similarity.
+3. Supplies the retrieved examples and the new message to Claude through the Anthropic Messages API.
+4. Checks the generated reply against explicit required facts and structural rules.
+5. Uses a separate LLM judge to score relevance, empathy, correctness, actionability, and conciseness.
+6. Tests whether the scoring metric distinguishes an original reply from degraded and irrelevant variants.
 
-```
-data/generate_past_emails.py      # historical dataset: past emails + the replies sent (grounding data)
-data/generate_incoming_emails.py  # new/unseen incoming emails to test the generator on
-retrieval.py                      # TF-IDF retrieval over past_emails.jsonl (the RAG step)
-generate_replies.py               # generates a reply per incoming email, grounded via retrieval
-evaluate.py                       # scores each generated reply: per-response + overall
-validate_metric.py                # tests whether the scoring metric actually tracks quality
-tests/test_rules_offline.py       # rule-checker sanity test, no API needed
-tests/test_degrade_offline.py     # confirms the "degraded reply" logic used in validation actually degrades
-```
+The current retriever is lexical TF-IDF. The repository does not claim dense-vector retrieval or a production ticketing-system integration.
 
-## How to run it end-to-end
+## Data and provenance
+
+Two distinct data sources are supported.
+
+### Public retrieval corpus: Bitext
+
+Run:
 
 ```bash
-pip install -r requirements.txt
-export ANTHROPIC_API_KEY=your-anthropic-api-key
-export ANTHROPIC_MODEL=claude-sonnet-4-5
-
-python data/generate_past_emails.py 5       # -> data/past_emails.jsonl (~35 historical pairs)
-python data/generate_incoming_emails.py 3   # -> data/incoming_emails.jsonl (21 new emails to test on)
-python generate_replies.py                  # -> outputs/replies.jsonl
-python evaluate.py                          # -> outputs/evaluation.jsonl, outputs/evaluation_summary.json
-python validate_metric.py                   # -> outputs/metric_validation.json
+python data/download_bitext_dataset.py
 ```
 
-No-API sanity checks:
+The script downloads the upstream CSV at the pinned source revision, validates the expected columns, normalizes it into `data/bitext_support.jsonl`, and writes `data/bitext_manifest.json` with record count and SHA-256 checksums.
+
+- Source: [Bitext Customer Service Tagged Training Dataset](https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset)
+- Publisher: Bitext Innovations
+- License: CDLA-Sharing-1.0
+- Upstream contents: 26,872 hybrid-generated instruction/response examples, with category and intent labels.
+
+**Important:** Bitext describes this as hybrid synthetic training data. These are not real customer emails, verified historical tickets, or authoritative company policies. The retrieved responses are examples for style and task context only. The generator is instructed not to invent customer-specific facts.
+
+### Controlled evaluation cases
+
+`data/incoming_emails.jsonl` and `data/past_emails.jsonl` are locally generated, hand-templated examples. Incoming cases include explicit `required_facts` so deterministic checks can test whether important parts of a response were addressed. The paired examples are synthetic too; they are not real company correspondence.
+
+Regenerate them when needed:
+
 ```bash
-PYTHONPATH=. python tests/test_rules_offline.py
-PYTHONPATH=. python tests/test_degrade_offline.py
-python retrieval.py   # smoke-tests retrieval quality directly
+python data/generate_past_emails.py 5
+python data/generate_incoming_emails.py 3
 ```
 
-## 1. The dataset
+The controlled set is retained for repeatable tests; it is not mixed into claims about the public dataset's provenance.
 
-There are deliberately **two separate datasets**, because they answer two different questions:
+## Run end to end
 
-**`data/past_emails.jsonl`** -- the historical dataset: closed tickets, each with the customer's email and the reply that was actually sent. This is what the generator is grounded in. It's hand-templated (not LLM-generated) across the 7 categories a shared inbox actually handles billing disputes, refunds, technical issues, shipping delays, cancellations, complaints, feature questions with two different agent "voices" per category (a warmer/more detailed style and a brisker/more formal one), because real support teams don't write in one voice, and retrieval should be able to surface a stylistically real precedent, not a single canonical answer.
+Requires Python 3.10+.
 
-**`data/incoming_emails.jsonl`** -- new emails the generator has never seen a matching reply for, used to test generation and scoring. Each one carries a `required_facts` list: a short spec of what a competent reply has to actually cover (e.g. for a duplicate charge: acknowledge it, mention a refund, reference the order, apologize). This is the ground truth the evaluation system checks against without it, "evaluation" is just asking a model if a reply sounds nice.
+```bash
+python -m venv .venv
+# macOS / Linux
+source .venv/bin/activate
+# Windows PowerShell: .venv\\Scripts\\Activate.ps1
+python -m pip install -r requirements-dev.txt
 
-Both are templated/randomized rather than pulled from a public corpus or generated by an LLM, on purpose: I wanted data whose ground truth I fully control and can verify by reading it, especially since the evaluation system depends on that ground truth being real. Real anonymized tickets would be more representative of actual customer language and edge cases, but I'd lose the ability to state with confidence what "correct" looks like for each one and a bigger category set would need more historical examples per category before retrieval had enough to work with.
+# Download and normalize the public retrieval corpus
+python data/download_bitext_dataset.py
 
-## 2. The generator -- retrieval-augmented, not fine-tuned
+# Configure the Anthropic API
+export ANTHROPIC_API_KEY="your-key"
+export ANTHROPIC_MODEL="claude-sonnet-4-5"
 
-For each incoming email, `retrieval.py` runs TF-IDF cosine similarity over `past_emails.jsonl` (optionally pre-filtered to the same category) and pulls the top-3 most similar past tickets. `generate_replies.py` then puts those (email, reply_sent) pairs into the prompt as few-shot examples, followed by the new email, and asks Claude Sonnet (Anthropic API) to write a reply that fits the demonstrated tone/structure while addressing the specifics of the new case.
+# Generate, score, and validate replies
+python generate_replies.py
+python evaluate.py
+python validate_metric.py
+```
 
-**Why retrieval + few-shot over fine-tuning or plain prompting:**
+On Windows PowerShell, set the environment variables with `$env:ANTHROPIC_API_KEY="your-key"` and `$env:ANTHROPIC_MODEL="claude-sonnet-4-5"`.
 
-- *Plain prompting (no grounding)* is what I'd built first, and it's the weakest option here the reply is only as good as generic instructions, with no signal from what this specific team actually says to customers.
-- *Fine-tuning* would bake in tone/style more permanently, but it's overkill for tens of historical examples, it's slow and costly to iterate on, and it gets stale the moment support policy changes you'd have to retrain rather than just add a new past ticket to the dataset.
-- *Retrieval + few-shot* updates instantly (a new resolved ticket = a new retrievable example, no retraining), keeps the actual precedent inspectable per-response (`retrieved_examples` in the output shows which
-  past tickets grounded each reply), and scales fine at this dataset size. The real trade-off is retrieval quality: TF-IDF is fast and free but purely lexical, so it can miss semantically similar but differently worded tickets an embedding model would catch. At tens of records this doesn't bite much; it would need revisiting at real scale.
-- I stuck with TF-IDF rather than an embedding model mainly because of dataset size at ~35 historical tickets there isn't enough volume for embeddings to meaningfully outperform lexical matching, and TF-IDF costs
-  nothing and adds no latency. I'd expect that trade-off to flip once the historical set grows into the hundreds or the phrasing gets more varied.
+To use the small controlled paired examples as the retrieval corpus instead:
 
-## 3. Accuracy / evaluation -- the part that matters most
+```bash
+SUPPORT_CORPUS_PATH=data/past_emails.jsonl python generate_replies.py
+```
 
-**What "accurate" means here:** exact-match against the reply that was historically sent is the wrong bar, there's no single correct reply to an email, and a good reply can differ in wording from precedent while still fully solving the problem (or vice versa: near-identical wording that misses the customer's actual ask). So "accurate" is defined as: *does the reply address everything the customer needs, without inventing facts, in a tone that fits the situation* -- and it's measured on two layers:
+If the normalized Bitext corpus is absent, the generator falls back to `data/past_emails.jsonl`. You can also set `SUPPORT_CORPUS_PATH` to an alternate JSONL corpus with `body`, `reply_sent`, and `category` fields.
 
-**Layer 1 -- rule-based checks (deterministic).** 
-For each `required_fact` attached to the incoming email, a keyword/heuristic check on whether the reply actually addresses it, plus structural checks: real greeting, real sign-off, no leftover placeholder text, sane length, no leaked internal notes. This is the floor it doesn't care how nice the prose is, only whether the substance is there, and it's fully free/reproducible/testable without any API call (see `tests/test_rules_offline.py`).
+## Evaluation design
 
-**Layer 2 -- LLM-judge rubric (0-10 each via a second Claude Sonnet (Anthropic API) call).**
-Relevance, empathy/tone, correctness (penalizes fabricated specifics), actionability, conciseness. Forced into strict JSON output so it's always parseable. This catches what rules structurally can't: whether the tone actually lands, whether it feels genuinely helpful vs. box-checking.
+### Deterministic checks
 
-**Final score = 40% rule coverage + 60% judge average, scaled to 0-100.**
-Rules get real weight, not just a tiebreaker, because in a support inbox missing what the customer actually needed is a worse failure than slightly flat prose but the judge still carries the majority, because "covers every fact but reads like a form letter" is still a bad reply. I went back and forth on 40/60 versus a straight 50/50. I landed on giving the judge more weight because the rule layer here is still fairly
-keyword-based it can confirm a fact was *mentioned* but not really judge whether it was addressed *well* so I didn't want it to dominate the score.
-If I upgraded the rule layer to something more semantic (see below), I'd be comfortable pushing it closer to 50/50.
+The rule layer checks greeting, sign-off, unresolved placeholders, response length, and coverage of each case's required facts. Fact coverage is currently keyword/heuristic-based. It is useful as a transparent regression signal, but it is not a semantic proof that the reply fully resolved the issue.
 
-### How I validated the metric actually reflects quality
+### LLM-as-judge
 
-A score is only useful if it can tell good from bad otherwise it's a number that *looks* rigorous without being trustworthy. `validate_metric.py` tests this directly: for every generated reply, it builds two deliberately worse variants-
+The judge scores five dimensions from 0–10:
 
-1. **Degraded**: the same reply with its actual resolving content stripped out, keeping only the opening and closing lines polite and on-topic, but no longer solves anything.
-2. **Irrelevant**: a generic, cheerful, entirely boilerplate reply that ignores the specific email altogether.
+- Relevance to the customer's message
+- Empathy and tone
+- Correctness and avoidance of invented facts
+- Actionability and next steps
+- Conciseness
 
-...and checks whether the metric ranks them the way a person would:
-`original score > degraded score > irrelevant score`. The script reports a pass rate (what fraction of examples were ranked correctly) plus the average score at each tier. This is a discriminative-power test, not a correctness proof it can't tell me the *absolute* number is exactly right, but it can catch the failure mode that matters most: a metric that can't tell a real answer from a nice-sounding non-answer. A low pass rate here would mean the whole scoring approach needs rethinking, regardless of how principled the rubric looks on paper.
+The current aggregate is 40% rule score and 60% judge average, scaled to 0–100. These weights are an explicit project choice, not a statistically calibrated human-quality score.
 
-### Reporting
+### Metric discrimination check
 
-- `outputs/evaluation.jsonl` -- per-response: final score, full rule breakdown, and judge scores + a one-line note on the biggest issue.
-- `outputs/evaluation_summary.json` -- overall average, average by category, and the 3 lowest-scoring responses so failure modes are visible at a glance.
-- `outputs/metric_validation.json` -- the validation pass rate and per-example original/degraded/irrelevant scores.
+`validate_metric.py` compares each original generated reply with two deliberately weaker variants:
 
-## AI tools used
+- **Degraded:** removes most of the resolution content while retaining a polite opening/closing.
+- **Irrelevant:** uses a generic reply that does not address the message.
 
-I used Claude Sonnet (Anthropic API) to help scaffold this pipeline and think through the evaluation design the retrieval-grounded generation approach, the required-facts dataset structure, the rule+judge split, and the degrade/irrelevant validation test came out of that process.
-Claude Sonnet (Anthropic API)'s API is also the engine at runtime: it drafts every reply and runs the LLM-judge scoring calls. Specifically, I changed the initial rule-based fact checker from a single per-email pass/fail into per-fact keyword matching once I noticed the coarser version was giving generic partial credit even when a reply clearly missed something; the two-tier eval split, the retrieval-over-fine-tuning framing, and the degrade/irrelevant validation test were all things I worked through and adjusted rather than accepted as a first draft.
+It reports how often the metric ranks the original above the degraded version and the degraded version above the irrelevant version. This tests discrimination on constructed variants; it does not establish correlation with human reviewers. The judge also consumes API calls during evaluation and metric validation.
 
-## Future Scope
+## Outputs
 
-- Swap TF-IDF retrieval for an embedding-based retriever and compare generation quality on ambiguous/paraphrased incoming emails.
-- Expand `validate_metric.py` with a real human-labeled sample (even 10-15 hand-scored replies) to check the LLM judge's scores correlate with actual human judgment, not just with my own synthetic degradations.
-- Add a fine-tuning branch as a genuine A/B comparison against retrieval, rather than reasoning about the trade-off abstractly.
-- Run the validation suite across a few different rule/judge weight splits (not just 40/60) to see whether the pass rate is sensitive to that choice or fairly stable right now I'm reasoning about the weight from
-  intuition rather than evidence.
+- `outputs/replies.jsonl`: generated reply, selected retrieval examples, and model name.
+- `outputs/evaluation.jsonl`: per-case rule checks and judge scores.
+- `outputs/evaluation_summary.json`: aggregate and category-level scores plus lowest-scoring cases.
+- `outputs/metric_validation.json`: per-case ranking checks and pass rate.
+
+Generated outputs are local artifacts and are not committed by the normal workflow.
+
+## Offline tests
+
+```bash
+pytest -q
+python -m compileall -q .
+```
+
+The offline test suite does not call Anthropic or download the Bitext corpus. Live generation and LLM-judge evaluation require an Anthropic API key.
+
+## Technology
+
+Python, scikit-learn TF-IDF, Anthropic Messages API, JSONL, pytest, and GitHub Actions.
+
+## License and attribution
+
+Project code is MIT licensed. The Bitext dataset remains under its upstream [CDLA-Sharing-1.0 license](https://cdla.dev/sharing-1-0/); its terms apply to any use or redistribution of downloaded data. Dataset attribution: © Bitext Innovations, 2024. No affiliation with or endorsement by Bitext is implied.
