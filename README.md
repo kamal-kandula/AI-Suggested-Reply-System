@@ -11,7 +11,7 @@ A retrieval-grounded customer-support reply assistant with a reproducible evalua
 5. Uses a separate LLM judge to score relevance, empathy, correctness, actionability, and conciseness.
 6. Tests whether the scoring metric distinguishes an original reply from degraded and irrelevant variants.
 
-The current retriever is lexical TF-IDF. The repository does not claim dense-vector retrieval or a production ticketing-system integration.
+The retriever supports a lightweight TF-IDF baseline and an optional Sentence Transformers hybrid mode. Hybrid mode combines TF-IDF cosine similarity (40%) with dense embedding cosine similarity (60%). It is a local retrieval pipeline, not a production ticketing-system integration.
 
 ## Data and provenance
 
@@ -57,6 +57,8 @@ python -m venv .venv
 source .venv/bin/activate
 # Windows PowerShell: .venv\\Scripts\\Activate.ps1
 python -m pip install -r requirements-dev.txt
+# Optional dense retrieval mode:
+python -m pip install -r requirements-semantic.txt
 
 # Download and normalize the public retrieval corpus
 python data/download_bitext_dataset.py
@@ -64,6 +66,8 @@ python data/download_bitext_dataset.py
 # Configure the Anthropic API
 export ANTHROPIC_API_KEY="your-key"
 export ANTHROPIC_MODEL="claude-sonnet-4-5"
+# Optional: enable dense + lexical retrieval
+export RETRIEVAL_MODE="hybrid"
 
 # Generate, score, and validate replies
 python generate_replies.py
@@ -128,7 +132,7 @@ The offline test suite does not call Anthropic or download the Bitext corpus. Li
 
 ## Technology
 
-Python, scikit-learn TF-IDF, Anthropic Messages API, JSONL, pytest, and GitHub Actions.
+Python, scikit-learn TF-IDF, Sentence Transformers (optional hybrid mode), Anthropic Messages API, JSONL, pytest, and GitHub Actions.
 
 ## License and attribution
 
